@@ -1,0 +1,17 @@
+{
+  "name": "website-security-checker-agent-server",
+  "version": "0.2.0",
+  "description": "Backend API for the Website Security Checker agent edition (Express + agent loop)",
+  "main": "server.js",
+  "scripts": {
+    "dev": "node --watch server.js",
+    "start": "node server.js",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.5",
+    "express": "^4.21.2",
+    "mysql2": "^3.11.5"
+  }
+}

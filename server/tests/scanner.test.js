@@ -1,0 +1,59 @@
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const { scanUrl } = require('../utils/scanner');
+const { evaluateResponse } = require('../utils/checks');
+const { SsrfError, isBlockedIp } = require('../utils/ssrfGuard');
+
+const publicLookup = async () => [{ address: '93.184.216.34', family: 4 }];
+const fakeResponse = (status, headers = {}) => new Response(null, { status, headers });
+
+test('classic scan follows HTTP -> HTTPS and scores the final response', async () => {
+  const fetchFn = async (url) => (url.protocol === 'http:'
+    ? fakeResponse(301, { location: 'https://example.com/' })
+    : fakeResponse(200, {
+      'strict-transport-security': 'max-age=31536000; includeSubDomains',
+      'content-security-policy': "default-src 'self'",
+      'x-frame-options': 'SAMEORIGIN',
+      'x-content-type-options': 'nosniff',
+      'referrer-policy': 'strict-origin-when-cross-origin',
+    }));
+  const result = await scanUrl('http://example.com', { fetchFn, lookup: publicLookup });
+  assert.equal(result.finalUrl, 'https://example.com/');
+  assert.equal(result.redirectChain.length, 2);
+  assert.equal(result.score, 100);
+});
+
+test('redirect loops are capped', async () => {
+  const fetchFn = async () => fakeResponse(302, { location: 'https://example.com/loop' });
+  await assert.rejects(
+    () => scanUrl('https://example.com', { fetchFn, lookup: publicLookup }),
+    /Too many redirects/,
+  );
+});
+
+test('missing headers score low with recommendations', () => {
+  const { score, grade, checks } = evaluateResponse({
+    finalUrl: new URL('https://example.com/'),
+    headers: {},
+    setCookies: ['session=abc; Path=/'],
+  });
+  assert.ok(score < 40);
+  assert.equal(grade, 'F');
+  assert.ok(checks.every((c) => c.status === 'pass' || c.recommendation));
+});
+
+test('SSRF guard blocks private/reserved addresses', () => {
+  for (const ip of ['127.0.0.1', '10.0.0.5', '192.168.1.1', '169.254.169.254',
+    '172.16.0.1', '::1', 'fe80::1', '::ffff:192.168.0.1']) {
+    assert.equal(isBlockedIp(ip), true, ip);
+  }
+  assert.equal(isBlockedIp('93.184.216.34'), false);
+});
+
+test('hostname resolving to a private IP is rejected', async () => {
+  const privateLookup = async () => [{ address: '192.168.1.10', family: 4 }];
+  await assert.rejects(
+    () => scanUrl('https://sneaky.example.com', { fetchFn: async () => fakeResponse(200), lookup: privateLookup }),
+    SsrfError,
+  );
+});

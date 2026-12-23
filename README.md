@@ -1,0 +1,157 @@
+# Website Security Checker — Agent Edition
+
+A full-stack, defensive website security checker upgraded to an **agent
+architecture**: instead of a fixed pipeline, a model decides which checks
+to run, calls them as tools, reads the observations, and writes the final
+summary. The score itself always comes from deterministic rules — the
+model never invents numbers.
+
+> Defensive only: this tool reads public response headers. It does not
+> perform vulnerability scanning, port scanning, login attempts or any
+> bypass. Only scan sites you own or are authorised to check.
+
+## Classic edition vs agent edition
+
+| | Classic ([website-security-checker](https://github.com/Jayden-Yangsc/website-security-checker)) | Agent (this repo) |
+|---|---|---|
+| Flow | Fixed pipeline: fetch once, evaluate everything | Agent loop: model picks tools step by step |
+| Endpoint | `POST /api/scan` | `POST /api/agent-scan` (classic endpoint kept for comparison) |
+| Output | Score + per-check results | Tool-call **trace** + report (score, grade, checks, recommendations, model summary) |
+| Model | None | Mock model out of the box; Anthropic or OpenAI with an API key |
+| Scoring | Deterministic rules | Same deterministic rules, assembled from tool observations |
+
+## How the agent works
+
+```text
+User submits URL
+      |
+      v
+SSRF guard (fail fast on private/reserved targets)
+      |
+      v
++---------------------------------------------------------------+
+| Agent loop (max 8 steps, 60s deadline)                        |
+|                                                               |
+|   model.decide(history, tools)                                |
+|        |                                                      |
+|        +-- tool_call --> execute tool --> observation --+     |
+|        |                                                |     |
+|        +-- final ------> summary                        v     |
+|                                              history += obs   |
++---------------------------------------------------------------+
+      |
+      v
+Report assembled from observations + full trace returned to the UI
+```
+
+Tools (each one reuses the classic scanner, so the SSRF guard runs on the
+initial URL and every redirect hop; the underlying fetch is cached per
+run, so four tool calls cost one request):
+
+- `check_https` — final URL served over HTTPS?
+- `check_redirects` — redirect chain, HTTP → HTTPS?
+- `check_security_headers` — HSTS, CSP, clickjacking protection,
+  X-Content-Type-Options, Referrer-Policy (+ overall score/grade)
+- `check_cookies` — Secure / HttpOnly / SameSite flags
+
+Safety boundaries that hold regardless of what the model asks:
+
+- Tools only inspect the **exact URL the user submitted**; a tool call
+  naming any other URL is refused and the refusal is fed back as an
+  observation.
+- SSRF guard rejects localhost, `.local`/`.internal`, and any hostname
+  resolving to a private/reserved IP (including `169.254.169.254` and
+  IPv4-mapped IPv6); redirects are followed manually (max 5), re-validated
+  per hop, timed out after 8s, body discarded unread.
+- Loop guardrails: max steps (`AGENT_MAX_STEPS`, default 8), overall
+  deadline (`AGENT_TIMEOUT_MS`, default 60000), unknown tools and tool
+  errors become observations instead of crashes.
+
+## Tech stack
+
+- Frontend: React + Vite (agent/classic mode toggle, trace timeline)
+- Backend: Node.js + Express
+- Agent: hand-rolled loop, no framework; provider adapters for Anthropic
+  and OpenAI tool-calling APIs, plus a deterministic mock model
+- Database: MySQL schema included (persistence on the roadmap)
+- Tests: Node.js built-in test runner (`node --test`)
+
+## Setup
+
+Prerequisites: Node.js 20+.
+
+```bash
+# Backend
+cd server
+cp .env.example .env   # optional: add an API key (see below)
+npm install
+npm run dev            # http://localhost:5000
+
+# Frontend (new terminal)
+cd client
+cp .env.example .env
+npm install
+npm run dev            # http://localhost:5173
+```
+
+### Mock mode (default, zero config)
+
+With no API key configured, a deterministic mock model drives the full
+loop — same trace shape, same report. Clone, install, scan. This is also
+what the test suite runs against.
+
+### Real model mode
+
+Set one key in `server/.env`:
+
+```bash
+ANTHROPIC_API_KEY=sk-ant-...     # uses ANTHROPIC_MODEL (default claude-sonnet-4-5)
+# or
+OPENAI_API_KEY=sk-...            # uses OPENAI_MODEL (default gpt-4o-mini)
+```
+
+`AGENT_PROVIDER=auto|mock|anthropic|openai` forces a provider; `auto`
+prefers Anthropic, then OpenAI, then mock. Keys stay server-side and are
+never sent to the browser.
+
+## API
+
+```bash
+# Agent scan: trace + report
+curl -X POST http://localhost:5000/api/agent-scan \
+  -H 'content-type: application/json' \
+  -d '{"url":"https://example.com"}'
+
+# Classic scan (kept for comparison)
+curl -X POST http://localhost:5000/api/scan \
+  -H 'content-type: application/json' \
+  -d '{"url":"https://example.com"}'
+```
+
+## Tests
+
+```bash
+cd server && npm test     # agent loop, step cap, timeout, SSRF, scoring
+cd client && npm run build
+```
+
+## Project structure
+
+```text
+client/   React frontend (Vite)
+server/   Express API
+  agent/    agent loop, tool definitions/executors, model adapters
+  routes/   /api/scan (classic) and /api/agent-scan
+  utils/    SSRF guard, defensive scanner, deterministic checks
+  tests/    unit tests (mock model, no network dependency)
+  database/ MySQL schema
+docs/     database design
+```
+
+## Roadmap
+
+1. Persist scans (including agent traces) to MySQL + history API
+2. TLS certificate expiry as a fifth tool
+3. Streaming trace to the UI (SSE) so steps appear live
+4. Rate limiting and abuse controls
+5. CI
