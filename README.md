@@ -1,5 +1,7 @@
 # Website Security Checker — Agent Edition
 
+[![CI](https://github.com/Jayden-Yangsc/website-security-checker-agent/actions/workflows/ci.yml/badge.svg)](https://github.com/Jayden-Yangsc/website-security-checker-agent/actions/workflows/ci.yml)
+
 A full-stack, defensive website security checker upgraded to an **agent
 architecture**: instead of a fixed pipeline, a model decides which checks
 to run, calls them as tools, reads the observations, and writes the final
@@ -135,6 +137,10 @@ cd server && npm test     # agent loop, step cap, timeout, SSRF, scoring
 cd client && npm run build
 ```
 
+GitHub Actions CI runs the backend tests (forced mock mode, so it never
+calls a real LLM API), builds the frontend and applies the MySQL schema
+twice on every push to `main` and on pull requests.
+
 ## Project structure
 
 ```text
@@ -154,4 +160,3 @@ docs/     database design
 2. TLS certificate expiry as a fifth tool
 3. Streaming trace to the UI (SSE) so steps appear live
 4. Rate limiting and abuse controls
-5. CI
