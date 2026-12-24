@@ -74,6 +74,11 @@ Safety boundaries that hold regardless of what the model asks:
 - Loop guardrails: max steps (`AGENT_MAX_STEPS`, default 8), overall
   deadline (`AGENT_TIMEOUT_MS`, default 60000), unknown tools and tool
   errors become observations instead of crashes.
+- Per-IP rate limiting and concurrency caps (agent scans capped hardest —
+  10 / 15 min / IP by default — because they can spend real LLM tokens;
+  429 + `Retry-After`, configurable via `*_RATE_LIMIT_*` env vars).
+  Counters are in-memory per instance; `TRUST_PROXY` must only be enabled
+  behind a proxy you control.
 
 ## Tech stack
 
@@ -154,7 +159,7 @@ cd client && npm run build
 
 GitHub Actions CI runs the backend tests (forced mock mode, so it never
 calls a real LLM API), builds the frontend and applies the MySQL schema
-twice on every push to `main` and on pull requests. 24 backend tests pass
+twice on every push to `main` and on pull requests. 28 backend tests pass
 without a database; a MySQL integration test runs when TEST_DB_* is set.
 
 ## Project structure
@@ -165,6 +170,7 @@ server/   Express API
   agent/    agent loop, tool definitions/executors, model adapters
   routes/   /api/scan, /api/agent-scan and /api/history
   db/       MySQL scan-history layer
+  middleware/ rate limiting and concurrency caps
   utils/    SSRF guard, defensive scanner, deterministic checks
   tests/    unit tests (mock model, no network dependency)
   database/ MySQL schema
@@ -174,4 +180,3 @@ docs/     database design
 ## Roadmap
 
 1. Streaming trace to the UI (SSE) so steps appear live
-2. Rate limiting and abuse controls
