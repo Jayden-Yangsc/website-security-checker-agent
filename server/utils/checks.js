@@ -13,7 +13,7 @@ function makeCheck(id, label, status, points, maxPoints, detail, recommendation)
 
 function httpsCheck(finalUrl) {
   const ok = finalUrl.protocol === 'https:';
-  return makeCheck('https', 'HTTPS', ok ? 'pass' : 'fail', ok ? 20 : 0, 20,
+  return makeCheck('https', 'HTTPS', ok ? 'pass' : 'fail', ok ? 15 : 0, 15,
     ok ? 'Final URL is served over HTTPS.' : 'Final URL is served over plain HTTP.',
     ok ? null : 'Serve the site over HTTPS and redirect HTTP to HTTPS.');
 }
@@ -22,17 +22,17 @@ function hstsCheck(headers, isHttps) {
   const label = 'Strict-Transport-Security (HSTS)';
   const value = headers['strict-transport-security'];
   if (!isHttps) {
-    return makeCheck('hsts', label, 'fail', 0, 15,
+    return makeCheck('hsts', label, 'fail', 0, 10,
       'HSTS only takes effect over HTTPS.',
       'Enable HTTPS first, then add Strict-Transport-Security.');
   }
   if (!value) {
-    return makeCheck('hsts', label, 'fail', 0, 15, 'Header is missing.',
+    return makeCheck('hsts', label, 'fail', 0, 10, 'Header is missing.',
       'Add: Strict-Transport-Security: max-age=31536000; includeSubDomains');
   }
   const maxAge = Number((value.match(/max-age\s*=\s*(\d+)/i) || [])[1] || 0);
   const strong = maxAge >= 15552000;
-  return makeCheck('hsts', label, strong ? 'pass' : 'warn', strong ? 15 : 8, 15,
+  return makeCheck('hsts', label, strong ? 'pass' : 'warn', strong ? 10 : 5, 10,
     `max-age=${maxAge}${/includesubdomains/i.test(value) ? ', includeSubDomains' : ''}.`,
     strong ? null : 'Raise max-age to at least 15552000 (180 days).');
 }
@@ -40,12 +40,12 @@ function hstsCheck(headers, isHttps) {
 function cspCheck(headers) {
   const value = headers['content-security-policy'];
   if (!value) {
-    return makeCheck('csp', 'Content-Security-Policy', 'fail', 0, 20, 'Header is missing.',
+    return makeCheck('csp', 'Content-Security-Policy', 'fail', 0, 15, 'Header is missing.',
       "Add a Content-Security-Policy, starting from default-src 'self'.");
   }
   const weak = /unsafe-inline|unsafe-eval|\*/i.test(value);
   return makeCheck('csp', 'Content-Security-Policy', weak ? 'warn' : 'pass',
-    weak ? 10 : 20, 20,
+    weak ? 7 : 15, 15,
     weak ? "Policy allows 'unsafe-inline', 'unsafe-eval' or a wildcard."
       : 'Policy present without obvious unsafe sources.',
     weak ? 'Remove unsafe-inline/unsafe-eval and wildcards where possible.' : null);
@@ -107,10 +107,64 @@ function cookieCheck(setCookies, isHttps) {
     clean ? null : 'Set Secure, HttpOnly and SameSite on session cookies.');
 }
 
-function evaluateResponse({ finalUrl, headers = {}, setCookies = [] }) {
+
+function tlsCheck(certificate, isHttps, now = new Date()) {
+  const label = 'TLS certificate';
+  if (!isHttps) {
+    return makeCheck('tls-certificate', label, 'fail', 0, 15,
+      'No TLS certificate: the final URL is served over plain HTTP.',
+      'Serve the site over HTTPS with a valid TLS certificate.');
+  }
+  if (certificate === undefined) return null; // not inspected: exclude rather than guess
+  if (!certificate || certificate.error) {
+    const reason = certificate && certificate.error ? `: ${certificate.error}` : '.';
+    return makeCheck('tls-certificate', label, 'fail', 0, 15,
+      `Could not inspect the TLS certificate${reason}`,
+      'Fix the TLS configuration so a valid certificate is presented.');
+  }
+  const validTo = new Date(certificate.validTo);
+  const validFrom = certificate.validFrom ? new Date(certificate.validFrom) : null;
+  if (Number.isNaN(validTo.getTime())) {
+    return makeCheck('tls-certificate', label, 'fail', 0, 15,
+      'The TLS certificate has no readable expiry date.',
+      'Replace the certificate with one issued by a trusted certificate authority.');
+  }
+  const daysRemaining = Math.floor((validTo.getTime() - now.getTime()) / 86400000);
+  const expiry = validTo.toISOString().slice(0, 10);
+  const issuer = certificate.issuer ? `, issued by ${certificate.issuer}` : '';
+  const detail = `Certificate expires on ${expiry} (${daysRemaining} day${daysRemaining === 1 ? '' : 's'} remaining)${issuer}.`;
+  if (validFrom && !Number.isNaN(validFrom.getTime()) && validFrom > now) {
+    return makeCheck('tls-certificate', label, 'fail', 0, 15,
+      `Certificate is not valid yet (valid from ${validFrom.toISOString().slice(0, 10)}).`,
+      'Install a certificate whose validity period has started.');
+  }
+  if (daysRemaining < 0) {
+    return makeCheck('tls-certificate', label, 'fail', 0, 15,
+      `Certificate expired on ${expiry} (${Math.abs(daysRemaining)} days ago)${issuer}.`,
+      'Renew the TLS certificate immediately and automate renewal.');
+  }
+  if (certificate.authorized === false) {
+    const why = certificate.authorizationError ? ` (${certificate.authorizationError})` : '';
+    return makeCheck('tls-certificate', label, 'fail', 0, 15,
+      `${detail} Certificate validation failed${why}.`,
+      'Install a certificate that validates for this hostname (trusted CA, correct name, full chain).');
+  }
+  if (daysRemaining <= 14) {
+    return makeCheck('tls-certificate', label, 'warn', 5, 15, detail,
+      'Renew the TLS certificate now and automate renewal.');
+  }
+  if (daysRemaining <= 30) {
+    return makeCheck('tls-certificate', label, 'warn', 10, 15, detail,
+      'Renew the TLS certificate soon and automate renewal.');
+  }
+  return makeCheck('tls-certificate', label, 'pass', 15, 15, detail, null);
+}
+
+function evaluateResponse({ finalUrl, headers = {}, setCookies = [], certificate, now }) {
   const isHttps = finalUrl.protocol === 'https:';
   const checks = [
     httpsCheck(finalUrl),
+    tlsCheck(certificate, isHttps, now),
     hstsCheck(headers, isHttps),
     cspCheck(headers),
     frameCheck(headers),
@@ -125,4 +179,4 @@ function evaluateResponse({ finalUrl, headers = {}, setCookies = [] }) {
   return { score, grade, checks };
 }
 
-module.exports = { evaluateResponse, parseCookie };
+module.exports = { evaluateResponse, tlsCheck, parseCookie };

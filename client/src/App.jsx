@@ -109,8 +109,9 @@ export default function App() {
     <main className="app">
       <h1>Website Security Checker — Agent Edition</h1>
       <p>
-        An agent inspects a site&apos;s HTTPS, redirects, security headers and
-        cookie flags, deciding which tools to call and explaining the result.
+        An agent inspects a site&apos;s HTTPS, TLS certificate, redirects,
+        security headers and cookie flags, deciding which tools to call and
+        explaining the result.
         Only scan sites you own or are authorised to check.
       </p>
 

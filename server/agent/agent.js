@@ -36,6 +36,7 @@ function buildReport(history, summary, stoppedReason) {
   }
   const checks = [];
   if (byTool.check_https && byTool.check_https.check) checks.push(byTool.check_https.check);
+  if (byTool.check_tls_certificate && byTool.check_tls_certificate.check) checks.push(byTool.check_tls_certificate.check);
   if (byTool.check_security_headers) checks.push(...byTool.check_security_headers.checks);
   if (byTool.check_cookies && byTool.check_cookies.check) checks.push(byTool.check_cookies.check);
 
@@ -60,6 +61,7 @@ async function runAgentScan(url, {
   env = process.env,
   fetchFn,
   lookup,
+  fetchCertificateFn,
   maxSteps = Number(env.AGENT_MAX_STEPS) || DEFAULT_MAX_STEPS,
   timeoutMs = Number(env.AGENT_TIMEOUT_MS) || DEFAULT_TIMEOUT_MS,
 } = {}) {
@@ -67,7 +69,7 @@ async function runAgentScan(url, {
   await assertPublicUrl(url, lookup);
 
   const activeModel = model || createModel({ env, targetUrl: url });
-  const { definitions, executors } = createTools(url, { fetchFn, lookup });
+  const { definitions, executors } = createTools(url, { fetchFn, lookup, fetchCertificateFn });
   const history = [{
     role: 'user',
     content: `Check the security posture of ${url} using the available tools, then summarise the findings and the most important fixes.`,

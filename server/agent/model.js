@@ -19,12 +19,12 @@
 const SYSTEM_PROMPT = [
   'You are a defensive website security checker agent.',
   'Use the provided tools to inspect the exact URL the user gave you.',
-  'Call check_https, check_redirects, check_security_headers and check_cookies (in any order that makes sense), then finish with a concise summary of the findings and the most important fixes.',
+  'Call check_https, check_tls_certificate, check_redirects, check_security_headers and check_cookies (in any order that makes sense), then finish with a concise summary of the findings and the most important fixes.',
   'Never invent results: only report what the tools returned. The score and grade come from the tools.',
   'You only read public response headers. Never suggest vulnerability scanning, port scanning or login attempts.',
 ].join(' ');
 
-const MOCK_ORDER = ['check_https', 'check_redirects', 'check_security_headers', 'check_cookies'];
+const MOCK_ORDER = ['check_https', 'check_tls_certificate', 'check_redirects', 'check_security_headers', 'check_cookies'];
 
 function createMockModel(targetUrl) {
   return {

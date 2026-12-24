@@ -4,6 +4,16 @@ const { scanUrl } = require('../utils/scanner');
 const { evaluateResponse } = require('../utils/checks');
 const { SsrfError, isBlockedIp } = require('../utils/ssrfGuard');
 
+const goodCertificate = {
+  validFrom: '2026-01-01T00:00:00.000Z',
+  validTo: '2027-06-01T00:00:00.000Z',
+  issuer: 'Test CA',
+  subject: 'example.com',
+  authorized: true,
+  authorizationError: null,
+};
+const fetchGoodCertificate = async () => goodCertificate;
+
 const publicLookup = async () => [{ address: '93.184.216.34', family: 4 }];
 const fakeResponse = (status, headers = {}) => new Response(null, { status, headers });
 
@@ -17,7 +27,7 @@ test('classic scan follows HTTP -> HTTPS and scores the final response', async (
       'x-content-type-options': 'nosniff',
       'referrer-policy': 'strict-origin-when-cross-origin',
     }));
-  const result = await scanUrl('http://example.com', { fetchFn, lookup: publicLookup });
+  const result = await scanUrl('http://example.com', { fetchFn, lookup: publicLookup, fetchCertificateFn: fetchGoodCertificate, now: new Date('2026-12-24T00:00:00.000Z') });
   assert.equal(result.finalUrl, 'https://example.com/');
   assert.equal(result.redirectChain.length, 2);
   assert.equal(result.score, 100);
@@ -56,4 +66,23 @@ test('hostname resolving to a private IP is rejected', async () => {
     () => scanUrl('https://sneaky.example.com', { fetchFn: async () => fakeResponse(200), lookup: privateLookup }),
     SsrfError,
   );
+});
+
+test('TLS certificate check is part of the scan', async () => {
+  const fetchFn = async () => fakeResponse(200, {
+    'strict-transport-security': 'max-age=31536000; includeSubDomains',
+    'content-security-policy': "default-src 'self'",
+    'x-frame-options': 'SAMEORIGIN',
+    'x-content-type-options': 'nosniff',
+    'referrer-policy': 'strict-origin-when-cross-origin',
+  });
+  const result = await scanUrl('https://example.com', {
+    fetchFn,
+    lookup: publicLookup,
+    fetchCertificateFn: async () => ({ ...goodCertificate, validTo: '2027-01-05T00:00:00.000Z' }),
+    now: new Date('2026-12-24T00:00:00.000Z'),
+  });
+  const tls = result.checks.find((c) => c.id === 'tls-certificate');
+  assert.equal(tls.status, 'warn');
+  assert.match(tls.detail, /12 days remaining/);
 });

@@ -5,6 +5,16 @@ const { createTools } = require('../agent/tools');
 const { createModel } = require('../agent/model');
 const { SsrfError } = require('../utils/ssrfGuard');
 
+const goodCertificate = {
+  validFrom: '2026-01-01T00:00:00.000Z',
+  validTo: '2027-06-01T00:00:00.000Z',
+  issuer: 'Test CA',
+  subject: 'example.com',
+  authorized: true,
+  authorizationError: null,
+};
+const fetchGoodCertificate = async () => goodCertificate;
+
 const publicLookup = async () => [{ address: '93.184.216.34', family: 4 }];
 
 function fakeResponse(status, headers = {}) {
@@ -24,18 +34,20 @@ const goodFetch = async (url) => {
 
 test('mock model runs the full loop and returns trace + report', async () => {
   const result = await runAgentScan('http://example.com', {
-    env: {}, fetchFn: goodFetch, lookup: publicLookup,
+    env: {}, fetchFn: goodFetch, lookup: publicLookup, fetchCertificateFn: fetchGoodCertificate,
   });
   assert.equal(result.mode, 'mock');
   assert.deepEqual(
     result.trace.filter((t) => t.type === 'tool_call').map((t) => t.tool),
-    ['check_https', 'check_redirects', 'check_security_headers', 'check_cookies'],
+    ['check_https', 'check_tls_certificate', 'check_redirects', 'check_security_headers', 'check_cookies'],
   );
   assert.equal(result.trace.at(-1).type, 'final');
   assert.equal(result.report.score, 100);
   assert.equal(result.report.grade, 'A');
   assert.equal(result.report.complete, true);
   assert.match(result.report.summary, /100\/100/);
+  assert.equal(
+    result.report.checks.find((c) => c.id === 'tls-certificate').status, 'pass');
 });
 
 test('step cap stops a model that never finishes', async () => {
@@ -46,7 +58,7 @@ test('step cap stops a model that never finishes', async () => {
     },
   };
   const result = await runAgentScan('https://example.com', {
-    model: loopingModel, fetchFn: goodFetch, lookup: publicLookup, maxSteps: 3,
+    model: loopingModel, fetchFn: goodFetch, lookup: publicLookup, fetchCertificateFn: fetchGoodCertificate, maxSteps: 3,
   });
   assert.equal(result.steps, 3);
   assert.equal(result.report.complete, false);
@@ -67,7 +79,7 @@ test('unknown tool becomes an error observation, loop continues', async () => {
     },
   };
   const result = await runAgentScan('https://example.com', {
-    model, fetchFn: goodFetch, lookup: publicLookup,
+    model, fetchFn: goodFetch, lookup: publicLookup, fetchCertificateFn: fetchGoodCertificate,
   });
   assert.equal(result.report.summary, 'recovered');
   assert.match(result.trace[0].result.error, /Unknown tool/);
@@ -102,7 +114,7 @@ test('redirect to a private address is blocked inside a tool', async () => {
 
 test('tools refuse to inspect any URL except the user-submitted one', async () => {
   const { executors } = createTools('https://example.com', {
-    fetchFn: goodFetch, lookup: publicLookup,
+    fetchFn: goodFetch, lookup: publicLookup, fetchCertificateFn: fetchGoodCertificate,
   });
   await assert.rejects(
     () => executors.check_https({ url: 'https://other.example.org' }),
@@ -110,6 +122,12 @@ test('tools refuse to inspect any URL except the user-submitted one', async () =
   );
   const ok = await executors.check_https({ url: 'https://example.com' });
   assert.equal(ok.https, true);
+  await assert.rejects(
+    () => executors.check_tls_certificate({ url: 'https://other.example.org' }),
+    /Refused/,
+  );
+  const tls = await executors.check_tls_certificate({ url: 'https://example.com' });
+  assert.equal(tls.certificate.issuer, 'Test CA');
 });
 
 test('overall timeout aborts a slow model with the trace attached', async () => {

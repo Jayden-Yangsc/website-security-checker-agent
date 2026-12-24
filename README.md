@@ -8,7 +8,8 @@ to run, calls them as tools, reads the observations, and writes the final
 summary. The score itself always comes from deterministic rules — the
 model never invents numbers.
 
-> Defensive only: this tool reads public response headers. It does not
+> Defensive only: this tool reads public response headers and the TLS
+> certificate. It does not
 > perform vulnerability scanning, port scanning, login attempts or any
 > bypass. Only scan sites you own or are authorised to check.
 
@@ -48,9 +49,11 @@ Report assembled from observations + full trace returned to the UI
 
 Tools (each one reuses the classic scanner, so the SSRF guard runs on the
 initial URL and every redirect hop; the underlying fetch is cached per
-run, so four tool calls cost one request):
+run, so five tool calls cost one request plus one TLS handshake):
 
 - `check_https` — final URL served over HTTPS?
+- `check_tls_certificate` — certificate expiry, days remaining, issuer and
+  hostname validation
 - `check_redirects` — redirect chain, HTTP → HTTPS?
 - `check_security_headers` — HSTS, CSP, clickjacking protection,
   X-Content-Type-Options, Referrer-Policy (+ overall score/grade)
@@ -157,6 +160,5 @@ docs/     database design
 ## Roadmap
 
 1. Persist scans (including agent traces) to MySQL + history API
-2. TLS certificate expiry as a fifth tool
-3. Streaming trace to the UI (SSE) so steps appear live
-4. Rate limiting and abuse controls
+2. Streaming trace to the UI (SSE) so steps appear live
+3. Rate limiting and abuse controls

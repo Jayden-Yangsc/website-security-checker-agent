@@ -11,7 +11,8 @@ const { scanUrl } = require('../utils/scanner');
  *      observation, so the model can correct itself).
  *   2. Every network fetch goes through scanUrl, i.e. the SSRF guard runs
  *      on the initial URL and on every redirect hop.
- * The underlying scan is cached per run, so four tool calls cost one fetch.
+ * The underlying scan is cached per run, so five tool calls cost one fetch
+ * plus one TLS handshake.
  */
 
 const HEADER_CHECK_IDS = ['hsts', 'csp', 'frame-protection', 'content-type-options', 'referrer-policy'];
@@ -20,6 +21,15 @@ const TOOL_DEFINITIONS = [
   {
     name: 'check_https',
     description: 'Check whether the target site is finally served over HTTPS. Returns the final URL, status code and the HTTPS check result.',
+    parameters: {
+      type: 'object',
+      properties: { url: { type: 'string', description: 'The exact URL the user asked to scan.' } },
+      required: ['url'],
+    },
+  },
+  {
+    name: 'check_tls_certificate',
+    description: 'Inspect the TLS certificate: expiry date, days remaining, issuer and whether it validates for this hostname. Fails for plain HTTP, expired or untrusted certificates.',
     parameters: {
       type: 'object',
       properties: { url: { type: 'string', description: 'The exact URL the user asked to scan.' } },
@@ -63,12 +73,12 @@ function normalise(input) {
   }
 }
 
-function createTools(targetUrl, { fetchFn, lookup } = {}) {
+function createTools(targetUrl, { fetchFn, lookup, fetchCertificateFn } = {}) {
   const target = normalise(targetUrl);
   let scanPromise = null;
 
   function scanOnce() {
-    if (!scanPromise) scanPromise = scanUrl(targetUrl, { fetchFn, lookup });
+    if (!scanPromise) scanPromise = scanUrl(targetUrl, { fetchFn, lookup, fetchCertificateFn });
     return scanPromise;
   }
 
@@ -90,6 +100,13 @@ function createTools(targetUrl, { fetchFn, lookup } = {}) {
         statusCode: scan.statusCode,
         https: scan.finalUrl.startsWith('https:'),
         check: scan.checks.find((c) => c.id === 'https'),
+      };
+    },
+    async check_tls_certificate(args) {
+      const scan = await guard(args);
+      return {
+        certificate: scan.certificate,
+        check: scan.checks.find((c) => c.id === 'tls-certificate') || null,
       };
     },
     async check_redirects(args) {
