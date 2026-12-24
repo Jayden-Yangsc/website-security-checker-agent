@@ -48,3 +48,16 @@ body {
   background: #f6f7f9; border-radius: 6px; padding: 10px;
   overflow-x: auto; font-size: 13px;
 }
+
+.history { margin-top: 32px; }
+.history-list { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 8px; }
+.history-item {
+  display: flex; gap: 12px; align-items: baseline; width: 100%; text-align: left;
+  background: #fff; border: 1px solid #e1e5ea; border-radius: 10px;
+  padding: 10px 14px; cursor: pointer; font: inherit;
+}
+.history-item:hover { border-color: #14532d; }
+.history-score { font-weight: 700; font-variant-numeric: tabular-nums; }
+.history-url { flex: 1; overflow-wrap: anywhere; }
+.history-kind { color: #5b6470; font-size: 13px; }
+.history-time { color: #5b6470; font-size: 13px; white-space: nowrap; }

@@ -3,6 +3,8 @@ const express = require('express');
 const cors = require('cors');
 const scanRouter = require('./routes/scan');
 const agentScanRouter = require('./routes/agentScan');
+const historyRouter = require('./routes/history');
+const { getDefaultHistory } = require('./db/scanHistory');
 
 const app = express();
 const PORT = process.env.PORT || 5000;
@@ -16,11 +18,13 @@ app.get('/api/health', (req, res) => {
     agentProvider: (process.env.AGENT_PROVIDER || 'auto').toLowerCase(),
     agentMode: process.env.ANTHROPIC_API_KEY ? 'anthropic'
       : process.env.OPENAI_API_KEY ? 'openai' : 'mock',
+    historyEnabled: getDefaultHistory().enabled,
   });
 });
 
 app.use('/api/scan', scanRouter);
 app.use('/api/agent-scan', agentScanRouter);
+app.use('/api/history', historyRouter);
 
 app.use((req, res) => res.status(404).json({ error: 'Not found.' }));
 

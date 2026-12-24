@@ -81,7 +81,8 @@ Safety boundaries that hold regardless of what the model asks:
 - Backend: Node.js + Express
 - Agent: hand-rolled loop, no framework; provider adapters for Anthropic
   and OpenAI tool-calling APIs, plus a deterministic mock model
-- Database: MySQL schema included (persistence on the roadmap)
+- Database: MySQL (optional scan history incl. agent traces; schema in
+  `server/database/schema.sql`)
 - Tests: Node.js built-in test runner (`node --test`)
 
 ## Setup
@@ -136,6 +137,14 @@ curl -X POST http://localhost:5000/api/scan \
   -d '{"url":"https://example.com"}'
 ```
 
+When MySQL history is configured (apply `server/database/schema.sql`, then
+uncomment the `DB_*` settings in `server/.env`), both endpoints store the
+scan — agent scans include the full tool-call trace — and the response
+carries `historyId`/`historySaved`. Recent scans are listed in the UI and
+via `GET /api/history?limit=10`; `GET /api/history/:id` returns one stored
+scan. Without a database everything still runs, and a database failure
+never fails a scan.
+
 ## Tests
 
 ```bash
@@ -145,7 +154,8 @@ cd client && npm run build
 
 GitHub Actions CI runs the backend tests (forced mock mode, so it never
 calls a real LLM API), builds the frontend and applies the MySQL schema
-twice on every push to `main` and on pull requests.
+twice on every push to `main` and on pull requests. 24 backend tests pass
+without a database; a MySQL integration test runs when TEST_DB_* is set.
 
 ## Project structure
 
@@ -153,7 +163,8 @@ twice on every push to `main` and on pull requests.
 client/   React frontend (Vite)
 server/   Express API
   agent/    agent loop, tool definitions/executors, model adapters
-  routes/   /api/scan (classic) and /api/agent-scan
+  routes/   /api/scan, /api/agent-scan and /api/history
+  db/       MySQL scan-history layer
   utils/    SSRF guard, defensive scanner, deterministic checks
   tests/    unit tests (mock model, no network dependency)
   database/ MySQL schema
@@ -162,6 +173,5 @@ docs/     database design
 
 ## Roadmap
 
-1. Persist scans (including agent traces) to MySQL + history API
-2. Streaming trace to the UI (SSE) so steps appear live
-3. Rate limiting and abuse controls
+1. Streaming trace to the UI (SSE) so steps appear live
+2. Rate limiting and abuse controls
