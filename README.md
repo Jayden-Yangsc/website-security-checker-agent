@@ -68,6 +68,9 @@ Safety boundaries that hold regardless of what the model asks:
   resolving to a private/reserved IP (including `169.254.169.254` and
   IPv4-mapped IPv6); redirects are followed manually (max 5), re-validated
   per hop, timed out after 8s, body discarded unread.
+- The scanner's own HTTP request does not enforce TLS validation, so a
+  site with an expired or self-signed certificate still gets a full report
+  (with the TLS check failed) instead of a connection error.
 - Loop guardrails: max steps (`AGENT_MAX_STEPS`, default 8), overall
   deadline (`AGENT_TIMEOUT_MS`, default 60000), unknown tools and tool
   errors become observations instead of crashes.
